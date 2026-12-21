@@ -164,6 +164,11 @@ function toast(msg) {
 function setBg(url, pos = '50% 35%') {
   bg.innerHTML = url ? `<img src="${url}" alt="" style="object-position:${pos}"><div class="shade"></div>` : '';
 }
+// Fotos propias por pantalla (portada, metas, agenda…)
+const PICS = [['portada', 'Portada de Inicio'], ['p-metas', 'Resumen de metas'], ['p-mandala', 'Mandala'], ['p-dinero', 'Registrar'], ['p-calendario', 'Agenda'], ['p-reportes', 'Reportes'], ['p-ajustes', 'Ajustes'], ['p-semana', 'Mi semana'], ['p-celebra', 'Celebraciones']];
+const camBtn = (k) => `<button class="circle gw" data-pic="${k}" aria-label="${photoURL[k] ? 'Cambiar' : 'Poner'} foto de esta pantalla">${ic(I.camera, 20)}</button>`;
+const screenPic = (k) => { setBg(photoURL[k]); return photoURL[k] ? '<div aria-hidden="true" style="height:22vh"></div>' : ''; };
+const topRow = (k) => `<div class="row" style="justify-content:flex-end">${camBtn(k)}</div>${screenPic(k)}`;
 const TABS = [['inicio', 'Inicio', I.home], ['metas', 'Metas', I.goals], ['dinero', 'Registrar', I.plus], ['calendario', 'Agenda', I.cal], ['reportes', 'Reportes', I.chart]];
 function drawNav(cur) {
   nav.innerHTML = TABS.map(([k, l, p]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${ic(p, 20)}<span>${l}</span></a>`).join('');
@@ -175,7 +180,8 @@ const R = {};
 
 R.inicio = () => {
   const cg = S.goals[S.settings.cover] || S.goals[6];
-  setBg(photoURL[cg.id]);
+  const cover = photoURL.portada || photoURL[cg.id];
+  setBg(cover);
   const done = totalDone(), pct = Math.round((done / 64) * 100);
   const name = S.settings.name ? `, ${esc(S.settings.name)}` : '';
   const next = nextActions(3);
@@ -184,9 +190,10 @@ R.inicio = () => {
   return `
   <div class="row between">
     <span class="pill gw">${ic(I.spark, 14)} Racha de ${streak()} ${streak() === 1 ? 'día' : 'días'}</span>
-    <a class="circle gw btn" href="#ajustes" aria-label="Ajustes">${ic(I.gear, 20)}</a>
+    <div class="row" style="gap:8px"><button class="circle gw" data-cover-photo aria-label="Cambiar foto de portada">${ic(I.camera, 20)}</button>
+    <a class="circle gw btn" href="#ajustes" aria-label="Ajustes">${ic(I.gear, 20)}</a></div>
   </div>
-  <div style="margin-top:${photoURL[cg.id] ? '28vh' : '4vh'}">
+  <div style="margin-top:${cover ? '28vh' : '4vh'}">
     <p class="sub">${greet()}${name}</p>
     <h1>Mi 2027</h1>
   </div>
@@ -222,11 +229,11 @@ const fmtDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `
 // --- Metas: álbumes ---
 let metasEdit = false;
 R.metas = (arg) => {
-  setBg(null);
   const start = Math.max(0, Math.min(8, Number(arg) || 0));
   const done = totalDone(), half = totalHalf();
   const p1 = (done / 64) * 360, p2 = ((done + half) / 64) * 360;
   const summary = `<section class="slide" data-i="0">
+    ${topRow('p-metas')}
     <p class="sub">Tus 8 álbumes</p>
     <h1 class="md">Mi año<br>en metas</h1>
     <div style="display:flex;justify-content:center;margin:10px 0">
@@ -284,7 +291,7 @@ function editGoal(g, i) {
 
 // --- Mandala ---
 R.mandala = (arg) => {
-  setBg(null);
+  const sp = screenPic('p-mandala');
   const sel = Math.max(0, Math.min(8, Number(arg) || 0));
   const tile = (i) => { const g = S.goals[i]; return `<a class="tile ${sel === i + 1 ? 'sel' : ''}" href="#mandala/${i + 1}" aria-label="${esc(g.name)}">${goalBg(g, i)}<span class="shade"></span><small>${goalDone(g)}/8</small><b>${esc(g.name)}</b></a>`; };
   const center = `<div class="hub wb"><b style="font-size:18px">Mi 2027</b><span class="small" style="color:#5A626B">${totalDone()} de 64</span></div>`;
@@ -299,7 +306,7 @@ R.mandala = (arg) => {
       <div class="grid3">${[0, 1, 2, 3].map(c).join('')}${hub}${[4, 5, 6, 7].map(c).join('')}</div>
       <p class="small" style="text-align:center">Toca para cambiar: vacío por empezar, gris en curso, blanco hecho</p></section>`;
   }
-  return `<div class="row between"><a class="circle gw btn" href="#metas" aria-label="Volver">${ic(I.back, 20)}</a><span style="font-weight:600">Mi mandala</span><span style="width:48px"></span></div>
+  return `<div class="row between"><a class="circle gw btn" href="#metas" aria-label="Volver">${ic(I.back, 20)}</a><span style="font-weight:600">Mi mandala</span>${camBtn('p-mandala')}</div>${sp}
   <h1 class="md">8 metas,<br>64 pasos</h1>
   <div class="grid3">${cells.join('')}</div>${detail}`;
 };
@@ -307,10 +314,9 @@ R.mandala = (arg) => {
 // --- Dinero (registro rápido) ---
 let entry = { amount: '', type: 'gasto', cat: 'Comida', fund: 'emergencia', note: '' };
 R.dinero = () => {
-  setBg(null);
   const list = monthMov().slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const shown = entry.amount ? entry.amount : '0';
-  return `<div class="row between"><h1 class="md">Registrar</h1>
+  return `${topRow('p-dinero')}<div class="row between"><h1 class="md">Registrar</h1>
     <div class="row gw" style="border-radius:999px;padding:4px;gap:4px">
       <button class="chip ${entry.type === 'gasto' ? 'on' : ''}" data-type="gasto" style="border:none">Gasto</button>
       <button class="chip ${entry.type === 'aporte' ? 'on' : ''}" data-type="aporte" style="border:none">A un fondo</button></div></div>
@@ -350,7 +356,6 @@ R.dinero = () => {
 // --- Calendario ---
 let calM = null, calSel = isoDay();
 R.calendario = () => {
-  setBg(null);
   if (!calM) { const t = new Date(); calM = new Date(t.getFullYear(), t.getMonth(), 1); }
   const y = calM.getFullYear(), m = calM.getMonth();
   const first = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
@@ -366,7 +371,7 @@ R.calendario = () => {
   }
   const dayEv = S.events.filter((e) => e.date === calSel);
   const dayFix = S.fixed.filter((f) => f.active && Number(f.day) === Number(calSel.slice(8)) && calSel.startsWith(mk));
-  return `<div class="row between"><h1 class="md" style="text-transform:capitalize">${MESES[m]}</h1>
+  return `${topRow('p-calendario')}<div class="row between"><h1 class="md" style="text-transform:capitalize">${MESES[m]}</h1>
     <div class="row"><button class="circle gw" data-mon="-1" aria-label="Mes anterior">${ic(I.back, 20)}</button><button class="circle gw" data-mon="1" aria-label="Mes siguiente">${ic(I.next, 20)}</button></div></div>
   <p class="sub" style="margin-top:-14px">${y}</p>
   <section class="gw card" style="border-radius:32px;padding:14px">
@@ -384,14 +389,13 @@ R.calendario = () => {
 
 // --- Reportes ---
 R.reportes = () => {
-  setBg(null);
   const mk = monthKey();
   const byCat = {}; monthMov(mk).filter((m) => m.type === 'gasto').forEach((m) => { byCat[m.cat] = (byCat[m.cat] || 0) + m.amount; });
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]); const maxC = cats[0] ? cats[0][1] : 1;
   const months = []; const d = new Date(); d.setDate(1);
   for (let k = 5; k >= 0; k--) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); months.push([MESES[x.getMonth()].slice(0, 3), spent(monthKey(x))]); }
   const maxM = Math.max(1, ...months.map((x) => x[1]));
-  return `<h1 class="md">Reportes</h1>
+  return `${topRow('p-reportes')}<h1 class="md">Reportes</h1>
   <p class="sub" style="margin-top:-12px;text-transform:capitalize">${MESES[new Date().getMonth()]} ${new Date().getFullYear()}</p>
   <div class="grid2">
     <div class="gw card"><span class="k">Gastado</span><span class="v">${money(spent())}</span></div>
@@ -412,13 +416,17 @@ R.reportes = () => {
 
 // --- Ajustes ---
 R.ajustes = () => {
-  setBg(null);
+  const sp = screenPic('p-ajustes');
   const sw = (k, label, sub) => `<div class="li"><div class="grow"><div>${label}</div>${sub ? `<div class="small">${sub}</div>` : ''}</div><button class="switch" role="switch" aria-checked="${!!S.settings[k]}" data-set="${k}" aria-label="${label}"><i></i></button></div>`;
-  return `<div class="row between"><a class="circle gw btn" href="#inicio" aria-label="Volver">${ic(I.back, 20)}</a><span style="font-weight:600">Ajustes</span><span style="width:48px"></span></div>
+  return `<div class="row between"><a class="circle gw btn" href="#inicio" aria-label="Volver">${ic(I.back, 20)}</a><span style="font-weight:600">Ajustes</span>${camBtn('p-ajustes')}</div>${sp}
   <h1 class="md">Tu app,<br>a tu manera</h1>
   <div class="gw card" style="gap:12px"><label class="field">Tu nombre<input data-name value="${esc(S.settings.name)}" maxlength="30" style="font-size:16px"></label>
-    <label class="field">Foto de portada en Inicio
+    <label class="field">Si no hay foto de portada, usar la de
       <select data-cover style="height:52px;border-radius:999px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.16);color:#fff;font:inherit;padding:0 18px">${S.goals.map((g, i) => `<option value="${i}" ${S.settings.cover === i ? 'selected' : ''} style="color:#2B3138">${esc(g.name)}</option>`).join('')}</select></label></div>
+  <p class="sec-title">Tus fotos</p>
+  <div class="gw list">${PICS.map(([k, l]) => `<div class="li">${photoURL[k] ? `<img src="${photoURL[k]}" alt="" style="width:44px;height:44px;border-radius:14px;object-fit:cover;flex:none">` : `<span style="width:44px;height:44px;border-radius:14px;border:1px dashed rgba(255,255,255,.7);flex:none"></span>`}<div class="grow">${l}</div>
+    <button class="chip" data-pic="${k}" style="height:34px">${photoURL[k] ? 'Cambiar' : 'Poner'}</button>${photoURL[k] ? `<button class="circle" style="width:34px;height:34px;background:none;border:none" data-rmpic="${k}" aria-label="Quitar foto de ${l}">${ic(I.trash, 16)}</button>` : ''}</div>`).join('')}</div>
+  <p class="small">Las fotos de los 8 álbumes se ponen dentro de cada álbum, en Metas.</p>
   <p class="sec-title">Privacidad y motivación</p>
   <div class="gw list">${sw('hide', 'Ocultar montos', 'Difumina las cifras hasta que tocas el ojo')}${sw('celebrate', 'Celebraciones', 'Una pantalla al completar un paso')}${sw('wrapped', 'Mi semana automática', 'Tus historias cada lunes al abrir')}</div>
   <p class="sec-title">Abrir más rápido</p>
@@ -452,7 +460,7 @@ function welcome() {
     () => `<p class="sub">04 · Siempre a mano</p><h1 class="md">Agrégala a tu inicio</h1><p class="sub">En Safari toca Compartir › Agregar a pantalla de inicio. Tus datos se quedan solo en tu iPhone; descarga un respaldo desde Ajustes.</p>`,
   ];
   const last = wStep === steps.length - 1;
-  showOverlay(`<div class="content">
+  showOverlay(`${photoURL.portada ? `<img class="bgimg" src="${photoURL.portada}" alt=""><span class="shade"></span>` : ''}<div class="content">
     <div class="stories" style="position:absolute;top:0;left:0;right:0">${steps.map((_, k) => `<i class="${k <= wStep ? 'on' : ''}"></i>`).join('')}</div>
     ${steps[wStep]()}
     <button class="go wb" data-w="next" style="border:none;margin-top:10px"><span>${last ? 'Empezar' : 'Siguiente'}</span><span class="circle" style="background:#2B3138;color:#fff">${ic(I.arrow, 20)}</span></button>
@@ -463,7 +471,8 @@ function welcome() {
 function celebrate(g, gi, a) {
   if (!S.settings.celebrate) return;
   const full = goalDone(g) === 8;
-  showOverlay(`${photoURL[g.id] ? `<img class="bgimg" src="${photoURL[g.id]}" alt="">` : `<div class="bgimg" style="position:absolute;inset:0;background:linear-gradient(170deg,${GRADS[gi]})"></div>`}<span class="shade"></span>
+  const cbg = photoURL[g.id] || photoURL['p-celebra'];
+  showOverlay(`${cbg ? `<img class="bgimg" src="${cbg}" alt="">` : `<div class="bgimg" style="position:absolute;inset:0;background:linear-gradient(170deg,${GRADS[gi]})"></div>`}<span class="shade"></span>
   <div class="content">
     <span class="pill gw">${ic(I.spark, 14)} ${full ? 'Álbum completo' : 'Paso hecho'}</span>
     <h1>${full ? '¡Lo lograste!' : '¡Bien hecho!'}</h1>
@@ -490,7 +499,8 @@ function wrapped() {
     () => `<p class="sub">Tu álbum de la semana</p><h1 class="md">${best && best.n ? esc(best.g.name) : 'Mi 2027'}</h1><p class="sub">Llevas ${totalDone()} de 64 pasos y una racha de ${streak()} ${streak() === 1 ? 'día' : 'días'}. ¡Sigue así!</p>`,
   ];
   const bgG = best && best.n ? best.g : S.goals[S.settings.cover] || S.goals[6];
-  showOverlay(`${photoURL[bgG.id] ? `<img class="bgimg" src="${photoURL[bgG.id]}" alt="">` : ''}<span class="shade"></span>
+  const wbg = photoURL['p-semana'] || photoURL[bgG.id] || photoURL.portada;
+  showOverlay(`${wbg ? `<img class="bgimg" src="${wbg}" alt="">` : ''}<span class="shade"></span>
     <div class="content" data-wrap style="cursor:pointer">
       <div class="stories" style="position:absolute;top:0;left:0;right:0">${slides.map((_, k) => `<i class="${k <= wrapI ? 'on' : ''}"></i>`).join('')}</div>
       <button class="circle gw" data-close aria-label="Cerrar" style="position:absolute;top:16px;right:0">${ic(I.close, 20)}</button>
@@ -526,6 +536,9 @@ document.addEventListener('click', (ev) => {
   if (d.cycle) { const [gi, ai] = d.cycle.split('.').map(Number); return cycle(gi, ai); }
   if (d.goto) { const sc = $('.albums'); sc.scrollTo({ left: Number(d.goto) * sc.clientWidth, behavior: 'smooth' }); return; }
   if (d.photo) { const i = Number(d.photo); return pickPhoto(S.goals[i].id, render); }
+  if (d.coverPhoto !== undefined) { return pickPhoto('portada', render); }
+  if (d.pic) { return pickPhoto(d.pic, render); }
+  if (d.rmpic) { return removePhoto(d.rmpic).then(render); }
   if (d.rmphoto) { return removePhoto(S.goals[Number(d.rmphoto)].id).then(render); }
   if (d.type) { entry.type = d.type; return render(); }
   if (d.cat) { entry.cat = d.cat; return render(); }
