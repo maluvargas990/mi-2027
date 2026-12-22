@@ -124,3 +124,5 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .slide { flex: none; width: 100%; scroll-snap-align: start; scroll-snap-stop: always; padding: 0 22px; display: flex; flex-direction: column; gap: 18px; }
 .slide .hero { margin-top: -8px !important; }
 .wb, a.wb, button.wb { color: var(--ink); }
+.hero img, .cover img, .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#overlay { overflow-y: auto; }

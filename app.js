@@ -33,6 +33,7 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   grid: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
   spark: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
@@ -76,6 +77,7 @@ function save() {
   catch { toast('No se pudo guardar. Revisa el espacio del iPhone.'); }
 }
 // marcar el día de hoy como visitado (racha)
+S.framing = S.framing || {};
 (function () { const d = isoDay(); if (!S.days.includes(d)) { S.days.push(d); S.days = S.days.slice(-400); save(); } })();
 
 // ---------- fotos (IndexedDB) ----------
@@ -128,13 +130,21 @@ function pickPhoto(key, done) {
   inp.type = 'file'; inp.accept = 'image/*';
   inp.addEventListener('change', async () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    try { await setPhoto(key, f); toast('Foto guardada'); done && done(); }
+    try { await setPhoto(key, f); delete S.framing[key]; save(); done && done(); framer(key); }
     catch { toast('No se pudo guardar la foto'); }
   });
   inp.click();
 }
-const goalBg = (g, i, pos = '50% 40%') => photoURL[g.id]
-  ? `<img src="${photoURL[g.id]}" alt="" style="object-position:${pos}">`
+// Encuadre de cada foto: posición (x, y en %) y zoom
+const fr = (k) => { const f = S.framing[k] || { x: 50, y: 50, z: 1 }; return `object-position:${f.x}% ${f.y}%;transform:scale(${f.z});transform-origin:${f.x}% ${f.y}%`; };
+// Imagen encuadrada: "completa" muestra toda la foto sobre un fondo difuminado de ella misma
+const pic = (k, cls = '') => {
+  const f = S.framing[k] || { fit: 'contain' }, u = photoURL[k];
+  if (f.fit === 'contain') return `<img class="${cls}" src="${u}" alt="" style="object-fit:cover;filter:blur(24px) brightness(.9);transform:scale(1.15)"><img class="${cls}" src="${u}" alt="" style="object-fit:contain;transform:scale(${f.z || 1})">`;
+  return `<img class="${cls}" src="${u}" alt="" style="${fr(k)}">`;
+};
+const goalBg = (g, i) => photoURL[g.id]
+  ? pic(g.id)
   : `<div style="position:absolute;inset:0;background:linear-gradient(170deg,${GRADS[i % 8]})"></div>`;
 
 // ---------- cálculos ----------
@@ -161,13 +171,14 @@ function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast wb'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
 }
-function setBg(url, pos = '50% 35%') {
-  bg.innerHTML = url ? `<img src="${url}" alt="" style="object-position:${pos}"><div class="shade"></div>` : '';
+function setBg(k) {
+  const url = k && photoURL[k];
+  bg.innerHTML = url ? `${pic(k)}<div class="shade"></div>` : '';
 }
 // Fotos propias por pantalla (portada, metas, agenda…)
 const PICS = [['portada', 'Portada de Inicio'], ['p-metas', 'Resumen de metas'], ['p-mandala', 'Mandala'], ['p-dinero', 'Registrar'], ['p-calendario', 'Agenda'], ['p-reportes', 'Reportes'], ['p-ajustes', 'Ajustes'], ['p-semana', 'Mi semana'], ['p-celebra', 'Celebraciones']];
 const camBtn = (k) => `<button class="circle gw" data-pic="${k}" aria-label="${photoURL[k] ? 'Cambiar' : 'Poner'} foto de esta pantalla">${ic(I.camera, 20)}</button>`;
-const screenPic = (k) => { setBg(photoURL[k]); return photoURL[k] ? '<div aria-hidden="true" style="height:22vh"></div>' : ''; };
+const screenPic = (k) => { setBg(k); return photoURL[k] ? '<div aria-hidden="true" style="height:22vh"></div>' : ''; };
 const topRow = (k) => `<div class="row" style="justify-content:flex-end">${camBtn(k)}</div>${screenPic(k)}`;
 const TABS = [['inicio', 'Inicio', I.home], ['metas', 'Metas', I.goals], ['dinero', 'Registrar', I.plus], ['calendario', 'Agenda', I.cal], ['reportes', 'Reportes', I.chart]];
 function drawNav(cur) {
@@ -180,8 +191,8 @@ const R = {};
 
 R.inicio = () => {
   const cg = S.goals[S.settings.cover] || S.goals[6];
-  const cover = photoURL.portada || photoURL[cg.id];
-  setBg(cover);
+  const coverKey = photoURL.portada ? 'portada' : cg.id, cover = photoURL[coverKey];
+  setBg(coverKey);
   const done = totalDone(), pct = Math.round((done / 64) * 100);
   const name = S.settings.name ? `, ${esc(S.settings.name)}` : '';
   const next = nextActions(3);
@@ -200,8 +211,9 @@ R.inicio = () => {
   <section class="gw card" style="border-radius:32px;padding:20px;gap:12px">
     <div class="row between"><span class="k">Disponible este mes</span>
       <button class="chip" data-act="hide" aria-label="Ocultar o mostrar montos" style="height:34px;padding:0 12px">${ic(I.eye, 16)}</button></div>
-    <div style="font-size:44px;font-weight:700;letter-spacing:-.03em">${money(available())}</div>
-    ${S.settings.income ? `<div class="small">Ingreso ${money(S.settings.income)} · fijos ${money(activeFixed())} · gastado ${money(spent())}</div>` : `<a href="#dinero" class="small" style="color:#fff">Agrega tu ingreso mensual para calcularlo ›</a>`}
+    <a href="#dinero/mes" style="color:#fff;text-decoration:none;font-size:44px;font-weight:700;letter-spacing:-.03em">${money(available())}</a>
+    ${S.settings.income ? `<div class="small">Ingreso ${money(S.settings.income)} − pagos ${money(activeFixed())} − gastos ${money(spent())} − ahorro ${money(saved())}</div>` : ''}
+    <a href="#dinero/mes" class="chip" style="align-self:flex-start;display:inline-flex;align-items:center;gap:6px;text-decoration:none;height:36px">${ic(I.edit, 14)} ${S.settings.income ? 'Editar ingreso y pagos' : 'Agrega tu ingreso para calcularlo'}</a>
     <div class="grid2">
       <div class="gw card"><span class="k">Metas</span><span class="v">${pct}%</span><span class="small">${done} de 64 pasos</span></div>
       <div class="gw card"><span class="k">Esta semana</span><span class="v">${weekDone}</span><span class="small">pasos hechos</span></div>
@@ -249,7 +261,7 @@ R.metas = (arg) => {
     const d = goalDone(g);
     return `<section class="slide" data-i="${i + 1}">
     <div class="hero" style="position:relative;height:62vh;min-height:420px;margin:0 -22px;overflow:hidden;border-radius:0 0 40px 40px">
-      ${goalBg(g, i, '50% 60%')}<span class="shade" style="position:absolute;inset:0;background:linear-gradient(rgba(40,48,56,.05) 40%,rgba(40,48,56,.55))"></span>
+      ${goalBg(g, i)}<span class="shade" style="position:absolute;inset:0;background:linear-gradient(rgba(40,48,56,.05) 40%,rgba(40,48,56,.55))"></span>
       <div style="position:absolute;left:22px;right:22px;bottom:22px;display:flex;flex-direction:column;gap:10px">
         <span class="pill gw">${pad(i + 1)} · ${esc(g.tag)}</span>
         <h1 class="md">${esc(g.name)}</h1>
@@ -260,12 +272,19 @@ R.metas = (arg) => {
     </div>
     <div class="row" style="gap:8px">
       <button class="btn wb" data-photo="${i}" style="flex:1">${ic(I.camera, 18)} ${photoURL[g.id] ? 'Cambiar foto' : 'Poner mi foto'}</button>
+      ${photoURL[g.id] ? `<button class="circle gw" data-frame="${g.id}" aria-label="Ajustar foto">${ic(I.crop, 20)}</button>` : ''}
       <a class="circle gw btn" href="#mandala/${i + 1}" aria-label="Ver mandala">${ic(I.grid, 20)}</a>
       <button class="circle gw" data-act="edit" aria-label="Editar pasos">${ic(metasEdit ? I.check : I.edit, 20)}</button>
     </div>
     ${metasEdit ? editGoal(g, i) : `<div style="display:flex;flex-direction:column;gap:8px">${g.actions.map((a, ai) => `
-      <button class="step gw" data-cycle="${i}.${ai}"><span class="dot ${a.s ? 'e' + a.s : ''}">${a.s === 2 ? ic(I.check, 14) : ''}</span><span style="flex:1">${esc(a.t)}</span><span class="small">${['Por empezar', 'En curso', 'Hecho'][a.s]}</span></button>`).join('')}</div>
-      <p class="small" style="text-align:center">Toca un paso para cambiarlo: por empezar → en curso → hecho</p>`}
+      <div class="step gw" style="padding:6px 8px 6px 6px;gap:6px;align-items:flex-start">
+        <button data-cycle="${i}.${ai}" style="flex:1;display:flex;gap:12px;align-items:flex-start;background:none;border:none;color:#fff;font:inherit;text-align:left;padding:6px 4px 6px 8px">
+          <span class="dot ${a.s ? 'e' + a.s : ''}">${a.s === 2 ? ic(I.check, 14) : ''}</span>
+          <span style="flex:1;min-width:0"><span style="display:block">${esc(a.t)}</span>${a.d ? `<span class="small" style="display:block;margin-top:4px;white-space:pre-line;opacity:.9">${esc(a.d)}</span>` : ''}<span class="small" style="display:block;margin-top:4px;opacity:.75">${['Por empezar', 'En curso', 'Hecho'][a.s]}</span></span>
+        </button>
+        <button class="circle" data-note="${i}.${ai}" aria-label="${a.d ? 'Editar descripción' : 'Agregar descripción'}" style="width:38px;height:38px;background:${a.d ? 'rgba(255,255,255,.25)' : 'none'};border:1px solid rgba(255,255,255,.5)">${ic(I.edit, 16)}</button>
+      </div>`).join('')}</div>
+      <p class="small" style="text-align:center">Toca un paso para cambiarlo: por empezar → en curso → hecho. El lápiz agrega una descripción.</p>`}
   </section>`;
   }).join('');
   setTimeout(() => {
@@ -299,7 +318,7 @@ R.mandala = (arg) => {
   let detail = '<div class="gw empty">Toca una meta para abrir su propio mandala de 8 pasos.</div>';
   if (sel) {
     const gi = sel - 1, g = S.goals[gi];
-    const c = (ai) => { const a = g.actions[ai]; return `<button class="cell ${a.s ? 'e' + a.s : ''}" data-cycle="${gi}.${ai}"><span class="n">${pad(ai + 1)}</span>${esc(a.t)}</button>`; };
+    const c = (ai) => { const a = g.actions[ai]; return `<button class="cell ${a.s ? 'e' + a.s : ''}" data-cycle="${gi}.${ai}"><span class="n">${pad(ai + 1)}${a.d ? ' ·' : ''}</span>${esc(a.t)}</button>`; };
     const hub = `<div class="hub gw" style="border-radius:22px;aspect-ratio:1/1;padding:6px;text-align:center"><b style="font-size:13px;line-height:1.15">${esc(g.name)}</b><span class="small">${goalDone(g)}/8</span></div>`;
     detail = `<section class="gw card" style="border-radius:32px;gap:12px;padding:16px">
       <div class="row between"><h2>${esc(g.name)}</h2><a class="small" href="#metas/${sel}" style="color:#fff">Abrir álbum ›</a></div>
@@ -313,7 +332,8 @@ R.mandala = (arg) => {
 
 // --- Dinero (registro rápido) ---
 let entry = { amount: '', type: 'gasto', cat: 'Comida', fund: 'emergencia', note: '' };
-R.dinero = () => {
+R.dinero = (arg) => {
+  if (arg === 'mes' && render.last !== 'dinero') setTimeout(() => { const el = $('#mes'); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 20, behavior: 'smooth' }); }, 60);
   const list = monthMov().slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const shown = entry.amount ? entry.amount : '0';
   return `${topRow('p-dinero')}<div class="row between"><h1 class="md">Registrar</h1>
@@ -331,19 +351,30 @@ R.dinero = () => {
   <div class="row between" style="margin-top:8px"><h2>Este mes</h2><span class="small">Gastado ${money(spent())} · a fondos ${money(saved())}</span></div>
   ${list.length ? `<div class="gw list">${list.slice(0, 40).map((m) => `<div class="li"><div class="grow"><div>${esc(m.type === 'gasto' ? m.cat : 'Aporte · ' + (S.funds.find((f) => f.id === m.fund)?.name || 'Fondo'))}</div><div class="small">${fmtDay(m.date)}${m.note ? ' · ' + esc(m.note) : ''}</div></div><b>${money(m.amount)}</b><button class="circle" style="width:34px;height:34px;background:none;border:none" data-delmov="${m.id}" aria-label="Borrar registro">${ic(I.trash, 16)}</button></div>`).join('')}</div>` : '<div class="gw empty">Aún no hay registros este mes.</div>'}
 
-  <h2>Tu mes base</h2>
-  <div class="gw card" style="gap:12px">
-    <label class="field">Ingreso mensual neto<input inputmode="decimal" data-income value="${S.settings.income || ''}" placeholder="0"></label>
-    <span class="small">Disponible = ingreso − fijos activos − gastos − aportes a fondos. Los fondos nunca cuentan como disponible.</span>
-  </div>
-  <div class="row between"><h2>Gastos fijos</h2><span class="small">${money(activeFixed())}/mes</span></div>
-  <div class="gw list">${S.fixed.map((f) => `<div class="li"><button class="switch" role="switch" aria-checked="${f.active}" data-togfix="${f.id}" aria-label="Activo"><i></i></button><div class="grow"><div>${esc(f.name)}</div><div class="small">${f.day ? 'Día ' + f.day : 'Sin día'}</div></div><b>${money(f.amount)}</b><button class="circle" style="width:34px;height:34px;background:none;border:none" data-delfix="${f.id}" aria-label="Borrar fijo">${ic(I.trash, 16)}</button></div>`).join('') || '<div class="li small">Agrega tus pagos fijos (alquiler, servicios, cuota de tarjeta…).</div>'}</div>
+  <h2 id="mes">Tu mes</h2>
   <div class="gw card" style="gap:10px">
-    <div class="grid2"><label class="field">Nombre<input id="fxName" maxlength="40" style="font-size:16px"></label><label class="field">Monto<input id="fxAmt" inputmode="decimal" style="font-size:16px"></label></div>
-    <label class="field">Día de pago (opcional)<input id="fxDay" inputmode="numeric" maxlength="2" style="font-size:16px"></label>
-    <button class="btn wb" data-act="addFixed">${ic(I.plus, 18)} Agregar fijo</button>
+    <span class="small">Tu disponible se calcula solo. Para cambiarlo, edita tu ingreso o tus pagos:</span>
+    <div class="row between"><span>Ingreso del mes</span><b>${money(S.settings.income)}</b></div>
+    <div class="row between"><span>− Pagos fijos y deudas</span><b>${money(activeFixed())}</b></div>
+    <div class="row between"><span>− Gastos registrados</span><b>${money(spent())}</b></div>
+    <div class="row between"><span>− Ahorro (a fondos)</span><b>${money(saved())}</b></div>
+    <div style="height:1px;background:rgba(255,255,255,.4)"></div>
+    <div class="row between"><b>Disponible</b><b style="font-size:22px">${money(available())}</b></div>
   </div>
-  <h2>Fondos</h2>
+  <div class="gw card" style="gap:12px">
+    <label class="field">Cuánto ganas al mes (neto)<input inputmode="decimal" data-income value="${S.settings.income || ''}" placeholder="0"></label>
+    <span class="small">Escribe el número nuevo y toca fuera del campo para guardarlo.</span>
+  </div>
+  <div class="row between"><h2>Pagos fijos y deudas</h2><span class="small">${money(activeFixed())}/mes</span></div>
+  <p class="small" style="margin-top:-12px">Alquiler, servicios, cuota de la tarjeta o de un préstamo… Toca un pago para cambiar su monto; el interruptor lo pausa sin borrarlo.</p>
+  <div class="gw list">${S.fixed.map((f) => `<div class="li"><button class="switch" role="switch" aria-checked="${f.active}" data-togfix="${f.id}" aria-label="Activo"><i></i></button><button class="grow" data-editfix="${f.id}" style="background:none;border:none;color:#fff;text-align:left;font:inherit;padding:0"><div>${esc(f.name)}</div><div class="small">${f.day ? 'Día ' + f.day : 'Sin día'} · toca para editar</div></button><b>${money(f.amount)}</b><button class="circle" style="width:34px;height:34px;background:none;border:none" data-delfix="${f.id}" aria-label="Borrar fijo">${ic(I.trash, 16)}</button></div>`).join('') || '<div class="li small">Aún no tienes pagos. Agrégalos abajo.</div>'}</div>
+  <div class="gw card" style="gap:10px">
+    <div class="grid2"><label class="field">Nombre<input id="fxName" maxlength="40" placeholder="Ej. Tarjeta" style="font-size:16px"></label><label class="field">Monto<input id="fxAmt" inputmode="decimal" style="font-size:16px"></label></div>
+    <label class="field">Día de pago (opcional)<input id="fxDay" inputmode="numeric" maxlength="2" style="font-size:16px"></label>
+    <button class="btn wb" data-act="addFixed">${ic(I.plus, 18)} Agregar pago</button>
+  </div>
+  <h2>Fondos de ahorro</h2>
+  <p class="small" style="margin-top:-12px">"A un fondo" (arriba) es tu ahorro: sale de tu disponible y se suma aquí. El fondo de emergencia nunca cuenta como disponible.</p>
   <div class="gw list">${S.funds.map((f) => `<div class="li" style="flex-wrap:wrap"><div class="grow"><div>${esc(f.name)}${f.protected ? ' · protegido' : ''}</div><div class="small">${money(f.balance)} de ${money(f.goal)}</div></div>
     <button class="chip" data-setfund="${esc(f.id)}" style="height:34px">Ajustar saldo</button>
     <div class="thin" style="width:100%"><i style="width:${Math.min(100, (f.balance / (f.goal || 1)) * 100)}%"></i></div></div>`).join('')}</div>
@@ -367,7 +398,7 @@ R.calendario = () => {
     const n = k - first + 1;
     if (n < 1 || n > days) { cells += '<span></span>'; continue; }
     const iso = `${mk}-${pad(n)}`, on = iso === calSel, today = iso === isoDay();
-    cells += `<button data-day="${iso}" style="height:44px;border-radius:999px;border:${today ? '1.5px solid #fff' : 'none'};background:${on ? '#fff' : 'transparent'};color:${on ? '#2B3138' : '#fff'};font:inherit;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px">${n}<span style="display:flex;gap:2px;height:5px">${evDays.has(n) ? `<i style="width:5px;height:5px;border-radius:50%;background:${on ? '#2B3138' : '#fff'}"></i>` : ''}${fixDays.has(n) ? `<i style="width:5px;height:5px;border-radius:50%;border:1px solid ${on ? '#2B3138' : '#fff'};box-sizing:border-box"></i>` : ''}</span></button>`;
+    cells += `<button data-day="${iso}" style="height:44px;border-radius:999px;border:${today ? '1.5px solid #fff' : 'none'};background:${on ? '#fff' : fixDays.has(n) ? 'rgba(233,203,190,.55)' : 'transparent'};color:${on ? '#2B3138' : '#fff'};font:inherit;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px">${n}<span style="display:flex;gap:2px;height:5px">${evDays.has(n) ? `<i style="width:5px;height:5px;border-radius:50%;background:${on ? '#2B3138' : '#fff'}"></i>` : ''}${fixDays.has(n) ? `<i style="width:5px;height:5px;border-radius:50%;background:#B9806C"></i>` : ''}</span></button>`;
   }
   const dayEv = S.events.filter((e) => e.date === calSel);
   const dayFix = S.fixed.filter((f) => f.active && Number(f.day) === Number(calSel.slice(8)) && calSel.startsWith(mk));
@@ -377,10 +408,10 @@ R.calendario = () => {
   <section class="gw card" style="border-radius:32px;padding:14px">
     <div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:12px;margin-bottom:6px">${DIAS.map((d) => `<span>${d}</span>`).join('')}</div>
     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px">${cells}</div>
-    <div class="row small" style="justify-content:center;gap:16px;margin-top:8px"><span>● Evento</span><span>○ Pago fijo</span></div>
+    <div class="row small" style="justify-content:center;gap:16px;margin-top:8px"><span>● Evento</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:14px;height:14px;border-radius:50%;background:rgba(233,203,190,.75);display:inline-block"></i>Día de pago</span></div>
   </section>
   <h2>${fmtDay(calSel)}</h2>
-  <div class="gw list">${dayFix.map((f) => `<div class="li"><div class="grow">${esc(f.name)}</div><span class="small">Pago ${money(f.amount)}</span></div>`).join('')}
+  <div class="gw list">${dayFix.map((f) => `<div class="li"><span style="flex:none;padding:4px 10px;border-radius:999px;background:#E9CBBE;color:#2B3138;font-size:11px;font-weight:600">PAGO</span><div class="grow">${esc(f.name)}</div><b>${money(f.amount)}</b></div>`).join('')}
     ${dayEv.map((e) => `<div class="li"><div class="grow">${esc(e.title)}</div><button class="circle" style="width:34px;height:34px;background:none;border:none" data-delev="${e.id}" aria-label="Borrar evento">${ic(I.trash, 16)}</button></div>`).join('')}
     ${dayEv.length + dayFix.length === 0 ? '<div class="li small">Nada este día.</div>' : ''}</div>
   <div class="gw card" style="gap:10px"><label class="field">Agregar a este día<input id="evTitle" maxlength="60" placeholder="Ej. Cita dental, vacuna de Niebla" style="font-size:16px"></label>
@@ -425,7 +456,7 @@ R.ajustes = () => {
       <select data-cover style="height:52px;border-radius:999px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.16);color:#fff;font:inherit;padding:0 18px">${S.goals.map((g, i) => `<option value="${i}" ${S.settings.cover === i ? 'selected' : ''} style="color:#2B3138">${esc(g.name)}</option>`).join('')}</select></label></div>
   <p class="sec-title">Tus fotos</p>
   <div class="gw list">${PICS.map(([k, l]) => `<div class="li">${photoURL[k] ? `<img src="${photoURL[k]}" alt="" style="width:44px;height:44px;border-radius:14px;object-fit:cover;flex:none">` : `<span style="width:44px;height:44px;border-radius:14px;border:1px dashed rgba(255,255,255,.7);flex:none"></span>`}<div class="grow">${l}</div>
-    <button class="chip" data-pic="${k}" style="height:34px">${photoURL[k] ? 'Cambiar' : 'Poner'}</button>${photoURL[k] ? `<button class="circle" style="width:34px;height:34px;background:none;border:none" data-rmpic="${k}" aria-label="Quitar foto de ${l}">${ic(I.trash, 16)}</button>` : ''}</div>`).join('')}</div>
+    ${photoURL[k] ? `<button class="chip" data-frame="${k}" style="height:34px">Ajustar</button>` : ''}<button class="chip" data-pic="${k}" style="height:34px">${photoURL[k] ? 'Cambiar' : 'Poner'}</button>${photoURL[k] ? `<button class="circle" style="width:34px;height:34px;background:none;border:none" data-rmpic="${k}" aria-label="Quitar foto de ${l}">${ic(I.trash, 16)}</button>` : ''}</div>`).join('')}</div>
   <p class="small">Las fotos de los 8 álbumes se ponen dentro de cada álbum, en Metas.</p>
   <p class="sec-title">Privacidad y motivación</p>
   <div class="gw list">${sw('hide', 'Ocultar montos', 'Difumina las cifras hasta que tocas el ojo')}${sw('celebrate', 'Celebraciones', 'Una pantalla al completar un paso')}${sw('wrapped', 'Mi semana automática', 'Tus historias cada lunes al abrir')}</div>
@@ -443,8 +474,58 @@ R.ajustes = () => {
     <button class="btn gw" data-act="welcome">Ver la bienvenida otra vez</button>
     <button class="btn gw" data-act="reset" style="border-color:rgba(255,255,255,.9)">${ic(I.trash, 18)} Borrar todo</button>
   </div>
-  <p class="small" style="text-align:center">Mi 2027 · versión 1.0 · las fotos no se incluyen en el respaldo</p>`;
+  <p class="small" style="text-align:center">Mi 2027 · versión 1.0 · versión 1.1 · el respaldo incluye tus fotos</p>`;
 };
+
+// ---------- descripción de un paso ----------
+function noteEditor(gi, ai) {
+  const g = S.goals[gi], a = g.actions[ai];
+  showOverlay(`<div class="content" style="justify-content:flex-start;gap:14px">
+    <div class="row between"><span class="pill gw">${esc(g.name)} · paso ${ai + 1}</span><button class="circle gw" data-close aria-label="Cerrar">${ic(I.close, 20)}</button></div>
+    <label class="field">Paso<input id="ntT" value="${esc(a.t)}" maxlength="70" style="font-size:17px"></label>
+    <label class="field">Descripción<textarea id="ntD" rows="8" maxlength="1000" placeholder="Detalles, ideas, datos, a quién llamar, cuánto cuesta…" style="border-radius:26px;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:16px;line-height:1.45;padding:16px 18px;resize:vertical">${esc(a.d || '')}</textarea></label>
+    <button class="go wb" data-act="saveNote" data-g="${gi}" data-a="${ai}" style="border:none"><span>Guardar</span><span class="circle" style="background:#2B3138;color:#fff">${ic(I.check, 20)}</span></button>
+  </div>`);
+  setTimeout(() => $('#ntD')?.focus(), 50);
+}
+
+// ---------- encuadre de fotos ----------
+function framer(key) {
+  const f0 = Object.assign({ x: 50, y: 50, z: 1, fit: 'contain' }, S.framing[key]);
+  const isGoal = S.goals.some((g) => g.id === key);
+  showOverlay(`<div class="content" style="justify-content:flex-start;gap:16px">
+    <div class="row between"><h2>Ajusta tu foto</h2><button class="circle gw" data-close aria-label="Cerrar">${ic(I.close, 20)}</button></div>
+    <div class="row gw" style="border-radius:999px;padding:4px;gap:4px;align-self:flex-start">
+      <button class="chip ${f0.fit === 'cover' ? 'on' : ''}" data-fit="cover" style="border:none">Llenar</button>
+      <button class="chip ${f0.fit === 'contain' ? 'on' : ''}" data-fit="contain" style="border:none">Foto completa</button></div>
+    <p class="small" id="frmHelp"></p>
+    <div id="frm" style="position:relative;width:100%;${isGoal ? 'aspect-ratio:3/4;max-height:46vh;align-self:center' : 'height:46vh'};border-radius:32px;overflow:hidden;border:1px solid rgba(255,255,255,.7);touch-action:none;cursor:grab">
+      <img id="frmBack" src="${photoURL[key]}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(24px) brightness(.9);transform:scale(1.15);pointer-events:none">
+      <img id="frmImg" src="${photoURL[key]}" alt="" draggable="false" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none"></div>
+    <label class="row" style="gap:12px"><span class="small">Zoom</span><input id="frmZ" type="range" min="1" max="3" step="0.05" value="${f0.z}" style="flex:1;accent-color:#fff"></label>
+    <div class="grid2"><button class="btn gw" data-act="frmReset">Restablecer</button><button class="btn wb" data-act="frmSave" style="border:none">Listo</button></div>
+  </div>`);
+  const box = $('#frm'), img = $('#frmImg'), back = $('#frmBack'), z = $('#frmZ'); const f = { ...f0 };
+  const paint = () => {
+    const c = f.fit === 'contain';
+    img.style.objectFit = c ? 'contain' : 'cover'; back.style.display = c ? '' : 'none';
+    img.style.objectPosition = c ? '50% 50%' : `${f.x}% ${f.y}%`; img.style.transformOrigin = c ? '50% 50%' : `${f.x}% ${f.y}%`; img.style.transform = `scale(${f.z})`;
+    $('#frmHelp').textContent = c ? 'Se ve la foto entera; los bordes se rellenan con la misma foto difuminada.' : 'La foto llena el espacio. Arrástrala para elegir qué parte se ve.';
+    $$('[data-fit]').forEach((b) => b.classList.toggle('on', b.dataset.fit === f.fit));
+  };
+  paint();
+  let last = null;
+  box.addEventListener('pointerdown', (e) => { last = [e.clientX, e.clientY]; box.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', (e) => {
+    if (!last) return; const r = box.getBoundingClientRect();
+    f.x = Math.max(0, Math.min(100, f.x - ((e.clientX - last[0]) / r.width) * 100 * 1.6 / f.z));
+    f.y = Math.max(0, Math.min(100, f.y - ((e.clientY - last[1]) / r.height) * 100 * 1.6 / f.z));
+    last = [e.clientX, e.clientY]; paint();
+  });
+  const end = () => { last = null; }; box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  z.addEventListener('input', () => { f.z = Number(z.value); paint(); });
+  framer.cur = { key, f, paint, reset: () => { f.x = 50; f.y = 50; f.z = 1; z.value = 1; paint(); } };
+}
 
 // ---------- overlays ----------
 function closeOverlay() { overlay.hidden = true; overlay.innerHTML = ''; }
@@ -460,7 +541,7 @@ function welcome() {
     () => `<p class="sub">04 · Siempre a mano</p><h1 class="md">Agrégala a tu inicio</h1><p class="sub">En Safari toca Compartir › Agregar a pantalla de inicio. Tus datos se quedan solo en tu iPhone; descarga un respaldo desde Ajustes.</p>`,
   ];
   const last = wStep === steps.length - 1;
-  showOverlay(`${photoURL.portada ? `<img class="bgimg" src="${photoURL.portada}" alt=""><span class="shade"></span>` : ''}<div class="content">
+  showOverlay(`${photoURL.portada ? `${pic('portada', 'bgimg')}<span class="shade"></span>` : ''}<div class="content">
     <div class="stories" style="position:absolute;top:0;left:0;right:0">${steps.map((_, k) => `<i class="${k <= wStep ? 'on' : ''}"></i>`).join('')}</div>
     ${steps[wStep]()}
     <button class="go wb" data-w="next" style="border:none;margin-top:10px"><span>${last ? 'Empezar' : 'Siguiente'}</span><span class="circle" style="background:#2B3138;color:#fff">${ic(I.arrow, 20)}</span></button>
@@ -471,8 +552,8 @@ function welcome() {
 function celebrate(g, gi, a) {
   if (!S.settings.celebrate) return;
   const full = goalDone(g) === 8;
-  const cbg = photoURL[g.id] || photoURL['p-celebra'];
-  showOverlay(`${cbg ? `<img class="bgimg" src="${cbg}" alt="">` : `<div class="bgimg" style="position:absolute;inset:0;background:linear-gradient(170deg,${GRADS[gi]})"></div>`}<span class="shade"></span>
+  const ck = photoURL[g.id] ? g.id : 'p-celebra', cbg = photoURL[ck];
+  showOverlay(`${cbg ? `${pic(ck, 'bgimg')}` : `<div class="bgimg" style="position:absolute;inset:0;background:linear-gradient(170deg,${GRADS[gi]})"></div>`}<span class="shade"></span>
   <div class="content">
     <span class="pill gw">${ic(I.spark, 14)} ${full ? 'Álbum completo' : 'Paso hecho'}</span>
     <h1>${full ? '¡Lo lograste!' : '¡Bien hecho!'}</h1>
@@ -499,8 +580,8 @@ function wrapped() {
     () => `<p class="sub">Tu álbum de la semana</p><h1 class="md">${best && best.n ? esc(best.g.name) : 'Mi 2027'}</h1><p class="sub">Llevas ${totalDone()} de 64 pasos y una racha de ${streak()} ${streak() === 1 ? 'día' : 'días'}. ¡Sigue así!</p>`,
   ];
   const bgG = best && best.n ? best.g : S.goals[S.settings.cover] || S.goals[6];
-  const wbg = photoURL['p-semana'] || photoURL[bgG.id] || photoURL.portada;
-  showOverlay(`${wbg ? `<img class="bgimg" src="${wbg}" alt="">` : ''}<span class="shade"></span>
+  const wk = ['p-semana', bgG.id, 'portada'].find((k) => photoURL[k]), wbg = wk && photoURL[wk];
+  showOverlay(`${wbg ? `${pic(wk, 'bgimg')}` : ''}<span class="shade"></span>
     <div class="content" data-wrap style="cursor:pointer">
       <div class="stories" style="position:absolute;top:0;left:0;right:0">${slides.map((_, k) => `<i class="${k <= wrapI ? 'on' : ''}"></i>`).join('')}</div>
       <button class="circle gw" data-close aria-label="Cerrar" style="position:absolute;top:16px;right:0">${ic(I.close, 20)}</button>
@@ -533,11 +614,14 @@ const num = (v) => { const n = parseFloat(String(v).replace(/,/g, '')); return i
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button, a, [data-wrap]'); if (!t) return;
   const d = t.dataset;
+  if (d.note) { const [gi, ai] = d.note.split('.').map(Number); return noteEditor(gi, ai); }
   if (d.cycle) { const [gi, ai] = d.cycle.split('.').map(Number); return cycle(gi, ai); }
   if (d.goto) { const sc = $('.albums'); sc.scrollTo({ left: Number(d.goto) * sc.clientWidth, behavior: 'smooth' }); return; }
   if (d.photo) { const i = Number(d.photo); return pickPhoto(S.goals[i].id, render); }
   if (d.coverPhoto !== undefined) { return pickPhoto('portada', render); }
   if (d.pic) { return pickPhoto(d.pic, render); }
+  if (d.frame) { return framer(d.frame); }
+  if (d.fit && framer.cur) { framer.cur.f.fit = d.fit; return framer.cur.paint(); }
   if (d.rmpic) { return removePhoto(d.rmpic).then(render); }
   if (d.rmphoto) { return removePhoto(S.goals[Number(d.rmphoto)].id).then(render); }
   if (d.type) { entry.type = d.type; return render(); }
@@ -552,6 +636,14 @@ document.addEventListener('click', (ev) => {
     entry.amount = s; $('.amount').textContent = '$' + (s || '0'); return;
   }
   if (d.delmov) { const m = S.movements.find((x) => x.id === d.delmov); if (m && confirm('¿Borrar este registro?')) { if (m.type === 'aporte') { const f = S.funds.find((x) => x.id === m.fund); if (f) f.balance -= m.amount; } S.movements = S.movements.filter((x) => x !== m); save(); render(); } return; }
+  if (d.editfix) {
+    const f = S.fixed.find((x) => x.id === d.editfix); if (!f) return;
+    const v = prompt(`Nuevo monto de ${f.name}`, f.amount); if (v === null) return;
+    if (isNaN(num(v))) return toast('Escribe solo números');
+    f.amount = num(v); const dd = prompt('Día de pago (opcional, 1 a 31)', f.day || '');
+    if (dd !== null) { const n = parseInt(dd, 10); f.day = n >= 1 && n <= 31 ? n : null; }
+    save(); return render();
+  }
   if (d.togfix) { const f = S.fixed.find((x) => x.id === d.togfix); f.active = !f.active; save(); return render(); }
   if (d.delfix) { if (confirm('¿Borrar este gasto fijo?')) { S.fixed = S.fixed.filter((x) => x.id !== d.delfix); save(); render(); } return; }
   if (d.setfund) { const f = S.funds.find((x) => x.id === d.setfund); const v = prompt(`Saldo actual de ${f.name}`, f.balance); if (v !== null && !isNaN(num(v))) { f.balance = num(v); save(); render(); } return; }
@@ -570,6 +662,13 @@ document.addEventListener('click', (ev) => {
   switch (d.act) {
     case 'hide': S.settings.hide = !S.settings.hide; save(); document.body.classList.toggle('blurred', S.settings.hide); return;
     case 'wrapped': wrapI = 0; return wrapped();
+    case 'saveNote': {
+      const a = S.goals[Number(d.g)].actions[Number(d.a)];
+      const t = $('#ntT').value.trim(); if (t) a.t = t.slice(0, 70);
+      a.d = $('#ntD').value.trim().slice(0, 1000); save(); closeOverlay(); toast('Guardado'); return render();
+    }
+    case 'frmReset': return framer.cur && framer.cur.reset();
+    case 'frmSave': { const c = framer.cur; if (c) { S.framing[c.key] = { x: Math.round(c.f.x), y: Math.round(c.f.y), z: c.f.z, fit: c.f.fit }; save(); } closeOverlay(); toast('Foto lista'); return render(); }
     case 'edit': metasEdit = !metasEdit; return render();
     case 'saveEntry': {
       const amt = num(entry.amount); if (!amt) return toast('Escribe un monto');
@@ -594,7 +693,17 @@ document.addEventListener('click', (ev) => {
       S.events.push({ id: uid(), date: calSel, title: title.slice(0, 60) }); save(); return render();
     }
     case 'csv': return csv();
-    case 'backup': return download(`mi2027-respaldo-${isoDay()}.json`, JSON.stringify(S, null, 1), 'application/json');
+    case 'backup': {
+      toast('Preparando respaldo…');
+      return (async () => {
+        const photos = {};
+        for (const k of Object.keys(photoURL)) {
+          const blob = await fetch(photoURL[k]).then((r) => r.blob());
+          photos[k] = await new Promise((res) => { const fr2 = new FileReader(); fr2.onload = () => res(fr2.result); fr2.readAsDataURL(blob); });
+        }
+        download(`mi2027-respaldo-${isoDay()}.json`, JSON.stringify(Object.assign({}, S, { photos })), 'application/json');
+      })();
+    }
     case 'restore': {
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
       inp.addEventListener('change', async () => {
@@ -602,7 +711,10 @@ document.addEventListener('click', (ev) => {
           const data = JSON.parse(await inp.files[0].text());
           if (!data || data.v !== 1 || !Array.isArray(data.goals) || data.goals.length !== 8) throw new Error();
           if (!confirm('Esto reemplaza los datos actuales por los del respaldo. ¿Continuar?')) return;
-          S = Object.assign(freshState(), data); save(); toast('Respaldo restaurado'); render();
+          const photos = data.photos || {}; delete data.photos;
+          S = Object.assign(freshState(), data); S.framing = S.framing || {}; save();
+          for (const [k, url] of Object.entries(photos)) { try { const blob = await fetch(url).then((r) => r.blob()); await idb('readwrite', (st) => st.put(blob, k)); if (photoURL[k]) URL.revokeObjectURL(photoURL[k]); photoURL[k] = URL.createObjectURL(blob); } catch {} }
+          toast('Respaldo restaurado'); render();
         } catch { toast('Ese archivo no es un respaldo de Mi 2027'); }
       });
       return inp.click();
@@ -617,7 +729,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('change', (ev) => {
   const t = ev.target, d = t.dataset;
-  if (d.income !== undefined) { const v = num(t.value || '0'); if (!isNaN(v)) { S.settings.income = v; save(); toast('Ingreso actualizado'); } }
+  if (d.income !== undefined) { const v = num(t.value || '0'); if (!isNaN(v)) { S.settings.income = v; save(); toast('Ingreso actualizado'); render(); } }
   if (d.name !== undefined) { S.settings.name = t.value.trim().slice(0, 30); save(); }
   if (d.cover !== undefined) { S.settings.cover = Number(t.value); save(); }
   if (d.edit) {
