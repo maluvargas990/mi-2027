@@ -458,6 +458,9 @@ R.ajustes = () => {
   <div class="gw list">${PICS.map(([k, l]) => `<div class="li">${photoURL[k] ? `<img src="${photoURL[k]}" alt="" style="width:44px;height:44px;border-radius:14px;object-fit:cover;flex:none">` : `<span style="width:44px;height:44px;border-radius:14px;border:1px dashed rgba(255,255,255,.7);flex:none"></span>`}<div class="grow">${l}</div>
     ${photoURL[k] ? `<button class="chip" data-frame="${k}" style="height:34px">Ajustar</button>` : ''}<button class="chip" data-pic="${k}" style="height:34px">${photoURL[k] ? 'Cambiar' : 'Poner'}</button>${photoURL[k] ? `<button class="circle" style="width:34px;height:34px;background:none;border:none" data-rmpic="${k}" aria-label="Quitar foto de ${l}">${ic(I.trash, 16)}</button>` : ''}</div>`).join('')}</div>
   <p class="small">Las fotos de los 8 álbumes se ponen dentro de cada álbum, en Metas.</p>
+  <p class="sec-title">Seguridad</p>
+  <div class="gw list"><div class="li"><div class="grow"><div>Bloqueo con Face ID</div><div class="small">${S.lock && S.lock.on ? (S.lock.cred ? 'Activo: Face ID y tu código' : 'Activo con tu código') : 'Pide Face ID o un código al abrir'}</div></div><button class="switch" role="switch" aria-checked="${!!(S.lock && S.lock.on)}" data-act="lockToggle" aria-label="Bloqueo con Face ID"><i></i></button></div>
+  ${S.lock && S.lock.on ? `<div class="li"><div class="grow">Cambiar código</div><button class="chip" data-act="lockPin" style="height:34px">Cambiar</button></div>${S.lock.cred ? '' : '<div class="li"><div class="grow small">Face ID no quedó activado</div><button class="chip" data-act="lockFace" style="height:34px">Intentar</button></div>'}` : ''}</div>
   <p class="sec-title">Privacidad y motivación</p>
   <div class="gw list">${sw('hide', 'Ocultar montos', 'Difumina las cifras hasta que tocas el ojo')}${sw('celebrate', 'Celebraciones', 'Una pantalla al completar un paso')}${sw('wrapped', 'Mi semana automática', 'Tus historias cada lunes al abrir')}</div>
   <p class="sec-title">Abrir más rápido</p>
@@ -476,6 +479,69 @@ R.ajustes = () => {
   </div>
   <p class="small" style="text-align:center">Mi 2027 · versión 1.0 · versión 1.1 · el respaldo incluye tus fotos</p>`;
 };
+
+// ---------- bloqueo (Face ID con passkey + código) ----------
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+async function hashPin(pin, salt) {
+  const data = new TextEncoder().encode(salt + ':' + pin);
+  return b64(await crypto.subtle.digest('SHA-256', data));
+}
+async function askPin(first) {
+  const a = prompt(first ? 'Crea un código de 4 a 6 números (por si Face ID falla)' : 'Nuevo código de 4 a 6 números');
+  if (a === null) return null;
+  if (!/^\d{4,6}$/.test(a)) { toast('El código debe tener de 4 a 6 números'); return null; }
+  const b = prompt('Repite el código'); if (b !== a) { toast('Los códigos no coinciden'); return null; }
+  return a;
+}
+async function setupFace() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return false;
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: 'Mi 2027' },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'mi2027', displayName: 'Mi 2027' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+      timeout: 60000,
+    } });
+    S.lock.cred = b64(cred.rawId); save(); return true;
+  } catch { return false; }
+}
+async function faceUnlock() {
+  if (!S.lock.cred) return false;
+  try {
+    await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      allowCredentials: [{ type: 'public-key', id: unb64(S.lock.cred) }],
+      userVerification: 'required', timeout: 60000,
+    } });
+    return true;
+  } catch { return false; }
+}
+let pinEntry = '';
+function showLock() {
+  if (!(S.lock && S.lock.on)) return;
+  let el = $('#lock');
+  if (!el) { el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el); }
+  pinEntry = '';
+  const dots = () => Array.from({ length: S.lock.len || 6 }, (_, k) => `<i style="width:12px;height:12px;border-radius:50%;border:1.5px solid #fff;background:${k < pinEntry.length ? '#fff' : 'transparent'}"></i>`).join('');
+  el.innerHTML = `${photoURL.portada ? pic('portada', 'bgimg') : ''}<span class="shade"></span><div class="content">
+    <h1>Mi 2027</h1><p class="sub">Desbloquea para entrar</p>
+    ${S.lock.cred ? `<button class="go wb" data-act="unlockFace" style="border:none"><span>Usar Face ID</span><span class="circle" style="background:#2B3138;color:#fff">${ic(I.eye, 20)}</span></button>` : ''}
+    <p class="small" style="text-align:center">o escribe tu código</p>
+    <div id="pinDots" class="row" style="justify-content:center;gap:12px">${dots()}</div>
+    <div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) => k ? `<button class="gw" data-pin="${k}" aria-label="${k === 'del' ? 'Borrar' : k}">${k === 'del' ? ic(I.del, 22) : k}</button>` : '<span></span>').join('')}</div>
+  </div>`;
+  el.hidden = false; document.documentElement.style.overflow = 'hidden';
+  showLock.dots = () => { $('#pinDots').innerHTML = dots(); };
+}
+function unlock() { const el = $('#lock'); if (el) { el.hidden = true; el.innerHTML = ''; } document.documentElement.style.overflow = ''; }
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (S.lock && S.lock.on && hiddenAt && Date.now() - hiddenAt > 60000) showLock();
+});
 
 // ---------- descripción de un paso ----------
 function noteEditor(gi, ai) {
@@ -614,6 +680,12 @@ const num = (v) => { const n = parseFloat(String(v).replace(/,/g, '')); return i
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('button, a, [data-wrap]'); if (!t) return;
   const d = t.dataset;
+  if (d.pin) {
+    if (d.pin === 'del') pinEntry = pinEntry.slice(0, -1); else if (pinEntry.length < (S.lock.len || 6)) pinEntry += d.pin;
+    showLock.dots();
+    if (pinEntry.length === (S.lock.len || 6)) hashPin(pinEntry, S.lock.salt).then((h) => { if (h === S.lock.pin) unlock(); else { pinEntry = ''; showLock.dots(); toast('Código incorrecto'); } });
+    return;
+  }
   if (d.note) { const [gi, ai] = d.note.split('.').map(Number); return noteEditor(gi, ai); }
   if (d.cycle) { const [gi, ai] = d.cycle.split('.').map(Number); return cycle(gi, ai); }
   if (d.goto) { const sc = $('.albums'); sc.scrollTo({ left: Number(d.goto) * sc.clientWidth, behavior: 'smooth' }); return; }
@@ -662,6 +734,22 @@ document.addEventListener('click', (ev) => {
   switch (d.act) {
     case 'hide': S.settings.hide = !S.settings.hide; save(); document.body.classList.toggle('blurred', S.settings.hide); return;
     case 'wrapped': wrapI = 0; return wrapped();
+    case 'unlockFace': faceUnlock().then((ok) => ok ? unlock() : toast('No se pudo con Face ID; usa tu código')); return;
+    case 'lockToggle':
+      return (async () => {
+        if (S.lock && S.lock.on) {
+          if (!confirm('¿Quitar el bloqueo al abrir la app?')) return;
+          S.lock = { on: false }; save(); return render();
+        }
+        const pin = await askPin(true); if (!pin) return;
+        const salt = b64(crypto.getRandomValues(new Uint8Array(12)));
+        S.lock = { on: true, salt, len: pin.length, pin: await hashPin(pin, salt) }; save();
+        const ok = await setupFace();
+        toast(ok ? 'Bloqueo con Face ID activado' : 'Bloqueo con código activado'); render();
+      })();
+    case 'lockPin':
+      return (async () => { const pin = await askPin(false); if (!pin) return; S.lock.pin = await hashPin(pin, S.lock.salt); S.lock.len = pin.length; save(); toast('Código cambiado'); })();
+    case 'lockFace': return setupFace().then((ok) => { toast(ok ? 'Face ID activado' : 'Este dispositivo no permitió Face ID'); render(); });
     case 'saveNote': {
       const a = S.goals[Number(d.g)].actions[Number(d.a)];
       const t = $('#ntT').value.trim(); if (t) a.t = t.slice(0, 70);
@@ -758,6 +846,7 @@ window.addEventListener('hashchange', () => { render.last = null; render(); });
 
 (async function start() {
   await loadPhotos();
+  showLock();
   render();
   if (!S.onboarded) welcome();
   else if (S.settings.wrapped && new Date().getDay() === 1 && S.lastWrapped !== isoDay(weekStart())) { wrapI = 0; /* resumen de la semana que termina */ }
